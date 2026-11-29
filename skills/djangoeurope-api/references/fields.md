@@ -54,6 +54,14 @@ Response `key` is the token (shown once).
 | limit_ram, limit_data, limit_nproc | | | quotas |
 | id, name, uid, gid, home, server, has_password, status, created_at, updated_at | ro | | |
 
+### port/  — a local port reserved for one account (proxy target)
+| field | req | type | note |
+|---|---|---|---|
+| systemuser | ✔ | id | the account that runs the app |
+| ptype | | int | port type; `0` for an app's HTTP port |
+| description | | str | label, e.g. the app name |
+| port | | int | read-only: the number to listen on (127.0.0.1) |
+
 ### website/
 | field | req | type | note |
 |---|---|---|---|

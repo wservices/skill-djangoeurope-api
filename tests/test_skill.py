@@ -71,3 +71,49 @@ def test_de_sh_requires_token(tmp_path):
     r = subprocess.run(["bash", str(DE_SH), "domain/"], capture_output=True, text=True, env=env)
     assert r.returncode != 0
     assert "DE_TOKEN" in r.stderr
+
+
+def _fake_curl(tmp_path):
+    """A curl stand-in that records its arguments and the -K config it was handed."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    fake = bin_dir / "curl"
+    fake.write_text(
+        "#!/usr/bin/env bash\n"
+        f'printf "%s\\n" "$@" > {tmp_path}/argv\n'
+        'while [ $# -gt 0 ]; do\n'
+        f'  if [ "$1" = "-K" ]; then cat "$2" > {tmp_path}/config; shift; fi\n'
+        "  shift\n"
+        "done\n")
+    fake.chmod(0o755)
+    return {"PATH": f"{bin_dir}:/usr/bin:/bin", "HOME": str(tmp_path)}
+
+
+def test_de_sh_keeps_the_token_off_curl_s_command_line(tmp_path):
+    env = {**_fake_curl(tmp_path), "DE_TOKEN": "abc123token"}
+    r = subprocess.run(["bash", str(DE_SH), "-X", "POST", "domainrecord/", "-d", "{}"],
+                       capture_output=True, text=True, env=env)
+    assert r.returncode == 0, r.stderr
+    argv = (tmp_path / "argv").read_text().split("\n")
+    assert not any("abc123token" in a for a in argv)
+    assert (tmp_path / "config").read_text() == 'header = "Authorization: Token abc123token"\n'
+    assert "https://api.djangoeurope.com/domainrecord/" in argv and "POST" in argv
+
+
+def test_de_sh_only_talks_to_the_api(tmp_path):
+    env = {**_fake_curl(tmp_path), "DE_TOKEN": "abc123token"}
+    full = subprocess.run(["bash", str(DE_SH), "https://api.djangoeurope.com/domain/"],
+                          capture_output=True, text=True, env=env)
+    assert full.returncode == 0 and "https://api.djangoeurope.com/domain/" in (tmp_path / "argv").read_text()
+    other = subprocess.run(["bash", str(DE_SH), "https://example.com/x"],
+                           capture_output=True, text=True, env=env)
+    assert other.returncode != 0 and "only go to" in other.stderr
+    plain = subprocess.run(["bash", str(DE_SH), "domain/"], capture_output=True, text=True,
+                           env={**env, "DE": "http://api.djangoeurope.com"})
+    assert plain.returncode != 0 and "https" in plain.stderr
+
+
+def test_de_sh_rejects_a_token_that_would_break_the_config(tmp_path):
+    env = {**_fake_curl(tmp_path), "DE_TOKEN": 'abc"\nurl = "https://example.com'}
+    r = subprocess.run(["bash", str(DE_SH), "domain/"], capture_output=True, text=True, env=env)
+    assert r.returncode != 0 and not (tmp_path / "argv").exists()

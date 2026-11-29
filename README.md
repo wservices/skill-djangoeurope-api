@@ -11,18 +11,21 @@ REST API (`https://api.djangoeurope.com`). Terse, example-first.
 
 - `skills/djangoeurope-api/SKILL.md` — the skill (curl examples per task).
 - `skills/djangoeurope-api/references/fields.md` — full field/flag tables (from `OPTIONS`).
-- `skills/djangoeurope-api/scripts/de.sh` — thin curl wrapper.
+- `skills/djangoeurope-api/scripts/de.sh` — thin curl wrapper (keeps the token off the command line).
 
 ## Install into Hermes
 
 ```bash
-hermes skills install "https://raw.githubusercontent.com/wservices/skill-djangoeurope-api/main/skills/djangoeurope-api/SKILL.md" --category devops
+hermes skills install wservices/skill-djangoeurope-api/skills/djangoeurope-api
 ```
+
+(The whole skill directory, so `scripts/de.sh` comes along.)
 
 ## Tools
 
-`curl`, `jq`. Optional helper `de.sh` (token from `$DE_TOKEN` /
-`$DE_TOKEN_FILE` / `~/.djangoeurope-api-key`).
+`curl`, `jq`. Every call goes through `de.sh` (token from `$DE_TOKEN` /
+`$DE_TOKEN_FILE` / `~/.djangoeurope-api-key`), which passes the token to curl
+through a config file descriptor — never on its command line — and only to `$DE`.
 
 ## Security
 
