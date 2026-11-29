@@ -168,10 +168,46 @@ are server-assigned; you set `group`(id) `groups`(id[]) `shell_id` `password`.
 | domain | ✔ | zone UUID |
 | destination | ✔ | e.g. `smtp:relay.example.com` |
 
+## Databases
+
+Databases run as **async actions**: `db/` enqueues create/drop; the result and the
+live database list arrive over the **websocket** (`scripts/de-ws.py`), not via a REST GET.
+
+### dbuser/  — a database login
+| field | req | type | note |
+|---|---|---|---|
+| systemuser | ✔ | id | owner shell account |
+| dbms | ✔ | choice | `mysql` or `psql` |
+| name | ✔ | str≤80 | `<systemuser>_<name>` convention |
+| password | | str≤32 | write; **GET returns it in cleartext** |
+| id, perms, created_at, updated_at | ro | | |
+
+Collection methods: `GET POST`. Item `dbuser/<id>/`: `GET PUT PATCH DELETE`.
+
+### db/  — a database (create/drop as async actions)
+| field | req | type | note |
+|---|---|---|---|
+| systemuser | ✔ | id | owner |
+| dbms | ✔ | choice | `mysql` or `psql` (`postgres` is rejected) |
+| name | ✔ | str | **must be `<systemuser>_<dbname>`**, e.g. `alice_blog` |
+| extensions | | str[] | **psql only**; validated set incl. `hstore postgis fuzzystrmatch unaccent pg_trgm vector` |
+| encoding | | str | **psql only**; DB encoding, e.g. `UTF8` (default) or `C` — passed through to PostgreSQL (not API-validated, so a bad value fails async at creation) |
+
+Collection methods: `GET POST DELETE` — **no `db/<id>/` detail route**. **Create** =
+`POST db/` with the body above; **drop** = `DELETE db/` with the same
+`name`+`dbms`+`systemuser`. The response is an action record (`action`, `status`
+`w`=working, `logs`, `data`); watch completion / list databases on the websocket.
+
+### websocket  — live action results + database list
+`wss://api.djangoeurope.com/ws/<channel-id>`. Handshake: header `Origin:
+https://panel.djangoeurope.com` and `Sec-WebSocket-Protocol: token.<token>` (the API
+token). The channel id is issued by the panel session and **expires**.
+`scripts/de-ws.py` connects this way and prints each streamed message.
+
 ## Other root endpoints
 
 `user profile email language country timezone contact imprint otpdevice
-cryptokey backup ca ssluser ssl ip usock dbuser message recovery rabbitmq*
+cryptokey backup ca ssluser ssl ip usock message recovery rabbitmq*
 ticket* stripe/* transaction invoice plan productinfo expense
 finance/transaction doc* faq*` — browse with
 `GET $DE/<name>/` and `OPTIONS` for fields.

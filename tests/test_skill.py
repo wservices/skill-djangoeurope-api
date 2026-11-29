@@ -8,6 +8,7 @@ import yaml
 ROOT = Path(__file__).resolve().parent.parent
 SKILL = ROOT / "skills" / "djangoeurope-api" / "SKILL.md"
 DE_SH = ROOT / "skills" / "djangoeurope-api" / "scripts" / "de.sh"
+DE_WS = ROOT / "skills" / "djangoeurope-api" / "scripts" / "de-ws.py"
 FIELDS = ROOT / "skills" / "djangoeurope-api" / "references" / "fields.md"
 
 SECTIONS = [
@@ -57,7 +58,8 @@ def test_mentions_core_endpoints():
     text = SKILL.read_text(encoding="utf-8")
     for res in ("domain/", "domainrecord/", "website/", "websitelocation/",
                 "mailuser/", "mailforwarding/",
-                "systemgroup/", "systemuser/", "sshkey/"):
+                "systemgroup/", "systemuser/", "sshkey/",
+                "dbuser/", "db/"):
         assert res in text, f"missing endpoint {res}"
 
 
@@ -68,6 +70,45 @@ def test_documents_proxy_headers():
     # the reserved-header constraint must be documented somewhere
     assert "reserved" in (skill + fields).lower()
     assert "X-Forwarded-For" in fields
+
+
+def test_documents_databases():
+    skill = SKILL.read_text(encoding="utf-8")
+    fields = FIELDS.read_text(encoding="utf-8")
+    both = skill + fields
+    # the required database naming schema <systemuser>_<dbname>
+    assert "<systemuser>_<dbname>" in both
+    # dbms values, psql-only encoding, and the websocket listing mechanism
+    assert "mysql" in both and "psql" in both
+    assert "encoding" in both
+    assert "de-ws.py" in skill and "wss://api.djangoeurope.com/ws/" in both
+    # create via POST, drop via DELETE on the db/ collection
+    assert "DELETE db/" in skill
+    # cleartext-password security note
+    assert "cleartext" in both.lower()
+
+
+def test_de_ws_compiles_and_guards_input(tmp_path):
+    # must byte-compile (no websockets import needed to compile)
+    c = subprocess.run(["python3", "-m", "py_compile", str(DE_WS)], capture_output=True, text=True)
+    assert c.returncode == 0, c.stderr
+    base = {"PATH": "/usr/bin:/bin", "HOME": str(tmp_path)}
+    # no URL -> exits before importing websockets, asks for the wss URL
+    r = subprocess.run(["python3", str(DE_WS)], capture_output=True, text=True, env=base)
+    assert r.returncode != 0 and "wss" in (r.stdout + r.stderr).lower()
+    # wrong scheme/host -> rejected before any token/network use
+    r2 = subprocess.run(["python3", str(DE_WS), "ws://evil.example/ws/x"],
+                        capture_output=True, text=True, env=base)
+    assert r2.returncode != 0 and "wss://api.djangoeurope.com/ws/" in (r2.stdout + r2.stderr)
+
+
+def test_de_ws_keeps_token_out_of_output():
+    # offline guard: the token flows only into the subprotocol, never interpolated into output.
+    src = DE_WS.read_text(encoding="utf-8")
+    assert 'subproto = "token." + token' in src
+    for line in src.splitlines():
+        if "print(" in line or "sys.exit(" in line:
+            assert "+ token" not in line and "{token}" not in line and "token}" not in line, line
 
 
 def test_de_sh_is_valid_bash():

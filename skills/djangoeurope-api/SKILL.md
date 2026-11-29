@@ -1,7 +1,7 @@
 ---
 name: djangoeurope-api
-description: Manage DjangoEurope web, DNS, mail, SSH via API.
-version: 0.2.1
+description: Manage DjangoEurope web, DNS, mail, SSH, DB via API.
+version: 0.3.0
 author: Pascal (pascal), Hermes Agent
 license: MIT
 platforms: [linux, macos]
@@ -9,7 +9,7 @@ prerequisites:
   commands: [curl, jq]
 metadata:
   hermes:
-    tags: [djangoeurope, hosting, dns, mail, web, ssh, api, devops]
+    tags: [djangoeurope, hosting, dns, mail, web, ssh, database, websocket, api, devops]
     related_skills: [tool-intel]
 ---
 
@@ -23,11 +23,12 @@ or URL). Collections return a **bare JSON array**. Writes are live/production.
 - Provision websites: domains, locations (proxy/root/redirect), SSL, web users.
 - Manage mail: mailboxes, forwardings, transports.
 - Manage SSH access: shell groups, users, authorized keys.
+- Manage databases: DB users + MySQL/PostgreSQL databases (`<user>_<db>`), listed live over a websocket.
 - Any DjangoEurope hosting task instead of the web panel.
 
 ## Prerequisites
 
-- `curl`, `jq`.
+- `curl`, `jq`. For live database listing only: `python3` + `pip install websockets` (used by `scripts/de-ws.py`).
 - API token. First one from panel (`panel.djangoeurope.com` → API), or `POST /token/`.
 - Calls go through the skill's helper `scripts/de.sh`. It reads the token from
   `$DE_TOKEN`, else `$DE_TOKEN_FILE`, else `~/.djangoeurope-api-key` (mode 600), and
@@ -83,6 +84,8 @@ DID=$(de domain/ | jq -r '.[]|select(.name=="example.com").id')
 | SSH | `systemgroup/` | `name` `server`(id) |
 | SSH | `systemuser/` | `group`(id) `groups`(id[]) |
 | SSH | `sshkey/` | `user`(id) `description` `pub` |
+| DB | `dbuser/` | `systemuser`(id) `dbms` `name` `password` |
+| DB | `db/` | `systemuser`(id) `dbms` `name` |
 
 - `domainrecord.type`: A AAAA CAA CNAME MX NS PTR SPF SSHFP SRV TLSA TXT
 - `websitelocation.directive`: root redirect proxy uwsgi webdav ws error_page svn
@@ -90,6 +93,8 @@ DID=$(de domain/ | jq -r '.[]|select(.name=="example.com").id')
 - `subdomain:""` = apex; hostnames in MX/CNAME/NS `data` end with `.`
 - `systemuser.shell_id`: 1 /bin/false · 5 nologin · 20 sftp · 100 sh · 110 bash · 120 zsh · 130 tcsh · 140 fish
 - `server/` is read-only; pick with `jq '.[]|select(.is_default)'`.
+- DB `name` **must** be `<systemuser>_<dbname>` (e.g. `alice_blog`); `dbms` is `mysql` or `psql`.
+- `db/`: create=`POST`, drop=`DELETE` (collection, same `name`+`dbms`+`systemuser`); async — **list over the websocket** (`scripts/de-ws.py`).
 - Full fields/flags: `references/fields.md`.
 
 ## Procedure
@@ -144,6 +149,23 @@ jq -n --arg u "$SU" --arg d laptop --rawfile pub ~/.ssh/id_ed25519.pub \
 de systemuser/$SU/ | jq '{name,home,uid}'       # server-assigned login + home
 ```
 
+Databases (name MUST be `<systemuser>_<dbname>`; `dbms` = `mysql` | `psql`):
+
+```sh
+SU=$(de systemuser/ | jq -r '.[0].id'); SUN=$(de systemuser/ | jq -r '.[0].name')
+# DB login (GET dbuser/ returns the password in CLEARTEXT — keep that output off logs):
+de -X POST dbuser/ -d "{\"systemuser\":\"$SU\",\"dbms\":\"mysql\",\"name\":\"${SUN}_app\",\"password\":\"CHANGEME\"}"
+# create a database (async; result on the websocket):
+de -X POST db/ -d "{\"systemuser\":\"$SU\",\"dbms\":\"mysql\",\"name\":\"${SUN}_blog\"}"
+# PostgreSQL + encoding + extensions (psql only; encoding e.g. UTF8|C; exts: hstore postgis fuzzystrmatch unaccent pg_trgm vector):
+de -X POST db/ -d "{\"systemuser\":\"$SU\",\"dbms\":\"psql\",\"name\":\"${SUN}_gis\",\"encoding\":\"UTF8\",\"extensions\":[\"postgis\",\"pg_trgm\"]}"
+# DROP a database (destructive; collection DELETE, identify by name+dbms+systemuser):
+de -X DELETE db/ -d "{\"systemuser\":\"$SU\",\"dbms\":\"mysql\",\"name\":\"${SUN}_blog\"}"
+# LIST databases — not a REST GET; stream the live list over the websocket:
+DE_WS_URL='wss://api.djangoeurope.com/ws/<channel-id>' \
+  python3 "${HERMES_SKILL_DIR}/scripts/de-ws.py" --timeout 10   # channel id from the live panel
+```
+
 Edit/delete:
 
 ```sh
@@ -170,7 +192,10 @@ de -X DELETE domainrecord/$ID/
 - SSH account = `systemgroup` (owns quota, on a `server`) → `systemuser` logins → `sshkey`s.
 - `systemuser.name`/`uid`/`home` are server-assigned (first user takes the group name); you set `group`/`groups`/`shell_id`/`password`, not the login.
 - `sshkey.pub` is the **public** key; `sshkey.user` is the systemuser UUID it logs in as. Build the body with `jq --rawfile` so the key isn't mangled.
-- Password fields are write-only; never echoed back.
+- Database `name` **must** be `<systemuser>_<dbname>` (e.g. `alice_blog`); `dbms` is `mysql` or `psql`; `extensions` and `encoding` (e.g. `UTF8`, `C`) are **psql-only**. `db/` has **no detail route** — create `POST db/`, drop `DELETE db/`, both identified by `name`+`dbms`+`systemuser` and run **async** (response is an action record, `status:"w"`).
+- `db/` GET returns transient action records, **not** the database list; list over the websocket (`scripts/de-ws.py`). Websocket auth: `Origin: https://panel.djangoeurope.com` + subprotocol `token.<token>`; the `/ws/<channel-id>` id is **panel-session-bound** and expires — capture a fresh one from the live panel.
+- `GET dbuser/` returns the DB password in **cleartext**; keep that output off logs/shell history. `dbuser/<id>/` supports PATCH (reset) and DELETE.
+- Password fields are write-only elsewhere; never echoed back (except `dbuser` above).
 
 ## Verification
 
@@ -182,4 +207,5 @@ de domainrecord/$ID/ | jq -r .data      # -> ok
 de -X DELETE domainrecord/$ID/          # cleanup
 de sshkey/ | jq -r '.[].description'                 # keys currently authorized
 de server/ | jq -r '.[]|select(.is_default).ssh_host_ed25519_fingerprint'   # known_hosts
+de dbuser/ | jq -r '.[].name'                        # DB users (REST); databases need the websocket
 ```
