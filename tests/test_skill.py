@@ -78,12 +78,15 @@ def test_documents_databases():
     both = skill + fields
     # the required database naming schema <systemuser>_<dbname>
     assert "<systemuser>_<dbname>" in both
-    # dbms values, psql-only encoding, and the websocket listing mechanism
+    # dbms values, the psql-only locale (C; no "encoding" field), and the websocket listing
     assert "mysql" in both and "psql" in both
-    assert "encoding" in both
+    assert '\\"locale\\":\\"C\\"' in skill and "| locale |" in fields
+    assert '\\"encoding\\"' not in skill and "| encoding |" not in fields
     assert "de-ws.py" in skill and "wss://api.djangoeurope.com/ws/" in both
     # create via POST, drop via DELETE on the db/ collection
     assert "DELETE db/" in skill
+    # the drop names the database in the query string (the panel ignores a body)
+    assert '-X DELETE "db/?systemuser=' in skill and "-X DELETE db/ -d" not in skill
     # cleartext-password security note
     assert "cleartext" in both.lower()
 

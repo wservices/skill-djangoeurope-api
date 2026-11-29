@@ -191,11 +191,14 @@ Collection methods: `GET POST`. Item `dbuser/<id>/`: `GET PUT PATCH DELETE`.
 | dbms | ✔ | choice | `mysql` or `psql` (`postgres` is rejected) |
 | name | ✔ | str | **must be `<systemuser>_<dbname>`**, e.g. `alice_blog` |
 | extensions | | str[] | **psql only**; validated set incl. `hstore postgis fuzzystrmatch unaccent pg_trgm vector` |
-| encoding | | str | **psql only**; DB encoding, e.g. `UTF8` (default) or `C` — passed through to PostgreSQL (not API-validated, so a bad value fails async at creation) |
+| locale | | choice | **psql only**; only `C` = LC_COLLATE + LC_CTYPE `C`, encoding `UTF8` (what Matrix Synapse needs). Omit for the server default (`en_US.UTF-8`). Fixed at creation |
+
+There is **no `encoding` field**: the panel ignores it silently (the DB is then made in the
+default locale). Ask for `"locale": "C"` instead; the panel sets the matching encoding.
 
 Collection methods: `GET POST DELETE` — **no `db/<id>/` detail route**. **Create** =
-`POST db/` with the body above; **drop** = `DELETE db/` with the same
-`name`+`dbms`+`systemuser`. The response is an action record (`action`, `status`
+`POST db/` with the body above; **drop** = `DELETE db/?systemuser=<id>&dbms=<dbms>&name=<name>`
+(the **query string** — a JSON body is ignored and the call fails with 400). The response is an action record (`action`, `status`
 `w`=working, `logs`, `data`); watch completion / list databases on the websocket.
 
 ### websocket  — live action results + database list

@@ -1,7 +1,7 @@
 ---
 name: djangoeurope-api
 description: Manage DjangoEurope web, DNS, mail, SSH, DB via API.
-version: 0.3.0
+version: 0.3.1
 author: Pascal (pascal), Hermes Agent
 license: MIT
 platforms: [linux, macos]
@@ -157,10 +157,12 @@ SU=$(de systemuser/ | jq -r '.[0].id'); SUN=$(de systemuser/ | jq -r '.[0].name'
 de -X POST dbuser/ -d "{\"systemuser\":\"$SU\",\"dbms\":\"mysql\",\"name\":\"${SUN}_app\",\"password\":\"CHANGEME\"}"
 # create a database (async; result on the websocket):
 de -X POST db/ -d "{\"systemuser\":\"$SU\",\"dbms\":\"mysql\",\"name\":\"${SUN}_blog\"}"
-# PostgreSQL + encoding + extensions (psql only; encoding e.g. UTF8|C; exts: hstore postgis fuzzystrmatch unaccent pg_trgm vector):
-de -X POST db/ -d "{\"systemuser\":\"$SU\",\"dbms\":\"psql\",\"name\":\"${SUN}_gis\",\"encoding\":\"UTF8\",\"extensions\":[\"postgis\",\"pg_trgm\"]}"
-# DROP a database (destructive; collection DELETE, identify by name+dbms+systemuser):
-de -X DELETE db/ -d "{\"systemuser\":\"$SU\",\"dbms\":\"mysql\",\"name\":\"${SUN}_blog\"}"
+# PostgreSQL + extensions (psql only; exts: hstore postgis fuzzystrmatch unaccent pg_trgm vector):
+de -X POST db/ -d "{\"systemuser\":\"$SU\",\"dbms\":\"psql\",\"name\":\"${SUN}_gis\",\"extensions\":[\"postgis\",\"pg_trgm\"]}"
+# PostgreSQL in the C locale (collation+ctype C, encoding UTF8; e.g. Matrix Synapse needs it):
+de -X POST db/ -d "{\"systemuser\":\"$SU\",\"dbms\":\"psql\",\"name\":\"${SUN}_synapse\",\"locale\":\"C\"}"
+# DROP a database (destructive; collection DELETE, identified in the QUERY STRING):
+de -X DELETE "db/?systemuser=$SU&dbms=mysql&name=${SUN}_blog"
 # LIST databases — not a REST GET; stream the live list over the websocket:
 DE_WS_URL='wss://api.djangoeurope.com/ws/<channel-id>' \
   python3 "${HERMES_SKILL_DIR}/scripts/de-ws.py" --timeout 10   # channel id from the live panel
@@ -192,7 +194,7 @@ de -X DELETE domainrecord/$ID/
 - SSH account = `systemgroup` (owns quota, on a `server`) → `systemuser` logins → `sshkey`s.
 - `systemuser.name`/`uid`/`home` are server-assigned (first user takes the group name); you set `group`/`groups`/`shell_id`/`password`, not the login.
 - `sshkey.pub` is the **public** key; `sshkey.user` is the systemuser UUID it logs in as. Build the body with `jq --rawfile` so the key isn't mangled.
-- Database `name` **must** be `<systemuser>_<dbname>` (e.g. `alice_blog`); `dbms` is `mysql` or `psql`; `extensions` and `encoding` (e.g. `UTF8`, `C`) are **psql-only**. `db/` has **no detail route** — create `POST db/`, drop `DELETE db/`, both identified by `name`+`dbms`+`systemuser` and run **async** (response is an action record, `status:"w"`).
+- Database `name` **must** be `<systemuser>_<dbname>` (e.g. `alice_blog`); `dbms` is `mysql` or `psql`; `extensions` and `locale` are **psql-only**. `locale` takes only `"C"` (collation+ctype C, encoding UTF8 — the panel picks the encoding); without it the server default (`en_US.UTF-8`). There is **no `encoding` field** — it is silently ignored, so `"encoding":"C"` gives a default-locale DB. The locale can't be changed later. `db/` has **no detail route** — create `POST db/` (JSON body), drop `DELETE db/?systemuser=…&dbms=…&name=…` (**query string**; a body is ignored → 400); both run **async** (response is an action record, `status:"w"`).
 - `db/` GET returns transient action records, **not** the database list; list over the websocket (`scripts/de-ws.py`). Websocket auth: `Origin: https://panel.djangoeurope.com` + subprotocol `token.<token>`; the `/ws/<channel-id>` id is **panel-session-bound** and expires — capture a fresh one from the live panel.
 - `GET dbuser/` returns the DB password in **cleartext**; keep that output off logs/shell history. `dbuser/<id>/` supports PATCH (reset) and DELETE.
 - Password fields are write-only elsewhere; never echoed back (except `dbuser` above).
