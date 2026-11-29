@@ -117,3 +117,9 @@ def test_de_sh_rejects_a_token_that_would_break_the_config(tmp_path):
     env = {**_fake_curl(tmp_path), "DE_TOKEN": 'abc"\nurl = "https://example.com'}
     r = subprocess.run(["bash", str(DE_SH), "domain/"], capture_output=True, text=True, env=env)
     assert r.returncode != 0 and not (tmp_path / "argv").exists()
+
+
+def test_skill_runs_the_helper_through_bash():
+    # Hub installs don't keep the executable bit, so the helper must not need it.
+    text = SKILL.read_text(encoding="utf-8")
+    assert 'bash "${HERMES_SKILL_DIR}/scripts/de.sh"' in text

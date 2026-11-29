@@ -1,7 +1,7 @@
 ---
 name: djangoeurope-api
 description: Manage DjangoEurope web, DNS, and mail via API.
-version: 0.1.1
+version: 0.1.2
 author: Pascal (pascal), Hermes Agent
 license: MIT
 platforms: [linux, macos]
@@ -35,7 +35,7 @@ or URL). Collections return a **bare JSON array**. Writes are live/production.
 
 ```sh
 export DE=https://api.djangoeurope.com            # optional; this is the default
-de(){ "${HERMES_SKILL_DIR}/scripts/de.sh" "$@"; }
+de(){ bash "${HERMES_SKILL_DIR}/scripts/de.sh" "$@"; }   # via bash: installs may drop +x
 ```
 
 Token from a password manager's CLI, for one call — here AI Swarm Hive's `secret`
