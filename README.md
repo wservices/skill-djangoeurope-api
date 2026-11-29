@@ -7,7 +7,7 @@ REST API (`https://api.djangoeurope.com`). Terse, example-first.
 
 | Skill | Summary |
 |---|---|
-| `djangoeurope-api` | Token auth; DNS zones/records/DKIM, websites/locations/SSL, mail users/forwardings/transports, SSH groups/users/keys. Relations by UUID id. |
+| `djangoeurope-api` | Token auth; DNS zones/records/DKIM, websites/locations/SSL/proxy-headers, mail users/forwardings/transports, SSH groups/users/keys. Relations by UUID id. |
 
 - `skills/djangoeurope-api/SKILL.md` — the skill (curl examples per task).
 - `skills/djangoeurope-api/references/fields.md` — full field/flag tables (from `OPTIONS`).

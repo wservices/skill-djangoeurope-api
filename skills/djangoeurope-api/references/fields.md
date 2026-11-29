@@ -92,6 +92,15 @@ Response `key` is the token (shown once).
 | is_protected | | bool | require auth |
 | ssl_only | | bool | |
 | websocket_enabled | | bool | |
+| proxy_headers | | object | extra headers to backend: `{"Name":"value"}` (proxy/uwsgi) |
+
+**proxy_headers** — a JSON object mapping header **name → value**, added to the request
+nginx forwards upstream (only meaningful on `proxy`/`uwsgi` directives). Not a list; PATCH
+replaces the whole object, `{}` clears it. Values are **literal** (no nginx `$vars`); allowed
+value chars: `A-Z a-z 0-9 - _ . ~ / : @ = + , %` (no spaces). These are **reserved** (set by
+the server, rejected if you include them): `Host`, `Connection`, `Upgrade`, `X-Real-IP`,
+`X-Forwarded-For`, `X-Forwarded-Proto`, `X-Forwarded-Host`, `X-Forwarded-Port`. The
+validation messages for this field are returned in German even with `Accept-Language: en`.
 
 ### webuser/  — HTTP basic-auth user
 | field | req | type | note |

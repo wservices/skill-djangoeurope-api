@@ -61,6 +61,15 @@ def test_mentions_core_endpoints():
         assert res in text, f"missing endpoint {res}"
 
 
+def test_documents_proxy_headers():
+    skill = SKILL.read_text(encoding="utf-8")
+    fields = FIELDS.read_text(encoding="utf-8")
+    assert "proxy_headers" in skill and "proxy_headers" in fields
+    # the reserved-header constraint must be documented somewhere
+    assert "reserved" in (skill + fields).lower()
+    assert "X-Forwarded-For" in fields
+
+
 def test_de_sh_is_valid_bash():
     r = subprocess.run(["bash", "-n", str(DE_SH)], capture_output=True, text=True)
     assert r.returncode == 0, r.stderr

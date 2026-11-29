@@ -1,7 +1,7 @@
 ---
 name: djangoeurope-api
 description: Manage DjangoEurope web, DNS, mail, SSH via API.
-version: 0.2.0
+version: 0.2.1
 author: Pascal (pascal), Hermes Agent
 license: MIT
 platforms: [linux, macos]
@@ -86,6 +86,7 @@ DID=$(de domain/ | jq -r '.[]|select(.name=="example.com").id')
 
 - `domainrecord.type`: A AAAA CAA CNAME MX NS PTR SPF SSHFP SRV TLSA TXT
 - `websitelocation.directive`: root redirect proxy uwsgi webdav ws error_page svn
+- `websitelocation.proxy_headers`: JSON **object** `{"Name":"value"}` of **extra** headers to the backend (proxy/uwsgi); forwarding headers are auto-set/reserved (see Pitfalls).
 - `subdomain:""` = apex; hostnames in MX/CNAME/NS `data` end with `.`
 - `systemuser.shell_id`: 1 /bin/false · 5 nologin · 20 sftp · 100 sh · 110 bash · 120 zsh · 130 tcsh · 140 fish
 - `server/` is read-only; pick with `jq '.[]|select(.is_default)'`.
@@ -116,6 +117,11 @@ PORT=$(de -X POST port/ -d "{\"systemuser\":\"$SU\",\"ptype\":0,\"description\":
 PORT_ID=$(echo "$PORT" | jq -r .id); echo "$PORT" | jq .port
 de -X POST websitelocation/ -d "{\"website\":\"$WID\",\"directive\":\"proxy\",\"path\":\"/\",\"port\":\"$PORT_ID\",\"websocket_enabled\":true}"
 de -X POST websitelocation/ -d "{\"website\":\"$WID\",\"directive\":\"root\",\"path\":\"/static/\",\"dst\":\"/home/$USER/static\"}"
+# proxy with EXTRA request headers to the backend (object, name->value; see Pitfalls):
+de -X POST websitelocation/ -d "{\"website\":\"$WID\",\"directive\":\"proxy\",\"path\":\"/api/\",\"port\":\"$PORT_ID\",\"proxy_headers\":{\"X-Request-Source\":\"edge\",\"X-Robots-Tag\":\"noindex\"}}"
+# change/clear headers on an existing location (PATCH replaces the whole object; {} clears):
+LOC=$(de websitelocation/ | jq -r '.[]|select(.path=="/api/").id')
+de -X PATCH websitelocation/$LOC/ -d '{"proxy_headers":{"X-Request-Source":"edge"}}'
 ```
 
 Mail:
@@ -150,6 +156,12 @@ de -X DELETE domainrecord/$ID/
 - Relations take the **UUID `id`**, never the name or a URL — resolve via `jq` first.
 - A proxy location points at a **port object** (`port`, from `port/`), which also
   reserves that port for your account; the app listens on 127.0.0.1 and that port.
+- `proxy_headers` is a JSON **object** `{"X-Foo":"bar"}` (not a list), only on `proxy`/`uwsgi`
+  locations; PATCH replaces the whole map, `{}` clears it. Values are **literal** — allowed
+  chars `A-Za-z0-9 - _ . ~ / : @ = + , %` (no spaces, no nginx `$vars`). The forwarding
+  headers are **reserved** (auto-set, rejected if you send them): `Host`, `Connection`,
+  `Upgrade`, `X-Real-IP`, `X-Forwarded-For`, `X-Forwarded-Proto`, `X-Forwarded-Host`,
+  `X-Forwarded-Port`. Error text for these stays German even with `Accept-Language: en`.
 - Responses are **bare arrays** (no `{count,results}`); filter with `jq`/query params.
 - Writes hit **production** DNS/mail immediately; test on a spare domain. Serial auto-bumps.
 - `domain.auto_mx/auto_spf/auto_dkim/auto_dmarc/auto_dane/auto_srv` auto-generate records; manual duplicates conflict.
