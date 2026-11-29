@@ -1,7 +1,7 @@
 ---
 name: djangoeurope-api
-description: Manage DjangoEurope web, DNS, and mail via API.
-version: 0.1.2
+description: Manage DjangoEurope web, DNS, mail, SSH via API.
+version: 0.2.0
 author: Pascal (pascal), Hermes Agent
 license: MIT
 platforms: [linux, macos]
@@ -9,7 +9,7 @@ prerequisites:
   commands: [curl, jq]
 metadata:
   hermes:
-    tags: [djangoeurope, hosting, dns, mail, web, api, devops]
+    tags: [djangoeurope, hosting, dns, mail, web, ssh, api, devops]
     related_skills: [tool-intel]
 ---
 
@@ -22,6 +22,7 @@ or URL). Collections return a **bare JSON array**. Writes are live/production.
 - Script DNS zones/records, DKIM/SPF.
 - Provision websites: domains, locations (proxy/root/redirect), SSL, web users.
 - Manage mail: mailboxes, forwardings, transports.
+- Manage SSH access: shell groups, users, authorized keys.
 - Any DjangoEurope hosting task instead of the web panel.
 
 ## Prerequisites
@@ -79,10 +80,15 @@ DID=$(de domain/ | jq -r '.[]|select(.name=="example.com").id')
 | Mail | `mailuser/` | `systemuser`(id) `local` `domain`(id) `password` |
 | Mail | `mailforwarding/` | `domain`(id) `destination` |
 | Mail | `mailtransport/` | `domain`(id) `destination` |
+| SSH | `systemgroup/` | `name` `server`(id) |
+| SSH | `systemuser/` | `group`(id) `groups`(id[]) |
+| SSH | `sshkey/` | `user`(id) `description` `pub` |
 
 - `domainrecord.type`: A AAAA CAA CNAME MX NS PTR SPF SSHFP SRV TLSA TXT
 - `websitelocation.directive`: root redirect proxy uwsgi webdav ws error_page svn
 - `subdomain:""` = apex; hostnames in MX/CNAME/NS `data` end with `.`
+- `systemuser.shell_id`: 1 /bin/false · 5 nologin · 20 sftp · 100 sh · 110 bash · 120 zsh · 130 tcsh · 140 fish
+- `server/` is read-only; pick with `jq '.[]|select(.is_default)'`.
 - Full fields/flags: `references/fields.md`.
 
 ## Procedure
@@ -120,6 +126,18 @@ de -X POST mailforwarding/ -d "{\"domain\":\"$DID\",\"local\":\"sales\",\"destin
 de -X POST mailtransport/ -d "{\"domain\":\"$DID\",\"destination\":\"smtp:relay.example.com\"}"
 ```
 
+SSH access (group → user → authorized key):
+
+```sh
+SRV=$(de server/ | jq -r '.[]|select(.is_default).id')          # host; or select(.name=="…")
+GID=$(de -X POST systemgroup/ -d "{\"name\":\"team1\",\"server\":\"$SRV\"}" | jq -r .id)
+SU=$(de -X POST systemuser/ -d "{\"group\":\"$GID\",\"groups\":[\"$GID\"],\"shell_id\":110}" | jq -r .id)
+# attach an authorized key — public key only; jq --rawfile keeps it intact:
+jq -n --arg u "$SU" --arg d laptop --rawfile pub ~/.ssh/id_ed25519.pub \
+  '{user:$u,description:$d,pub:($pub|rtrimstr("\n"))}' | de -X POST sshkey/ -d @-
+de systemuser/$SU/ | jq '{name,home,uid}'       # server-assigned login + home
+```
+
 Edit/delete:
 
 ```sh
@@ -137,6 +155,9 @@ de -X DELETE domainrecord/$ID/
 - `domain.auto_mx/auto_spf/auto_dkim/auto_dmarc/auto_dane/auto_srv` auto-generate records; manual duplicates conflict.
 - Token is a secret: env/file (mode 600), never printed or committed. Scope it via `POST /token/` (`expires_in`, `ip`, `permissions`).
 - `systemuser`/`website`/`mailuser` creation is plan-limited; a 403/400 may mean quota.
+- SSH account = `systemgroup` (owns quota, on a `server`) → `systemuser` logins → `sshkey`s.
+- `systemuser.name`/`uid`/`home` are server-assigned (first user takes the group name); you set `group`/`groups`/`shell_id`/`password`, not the login.
+- `sshkey.pub` is the **public** key; `sshkey.user` is the systemuser UUID it logs in as. Build the body with `jq --rawfile` so the key isn't mangled.
 - Password fields are write-only; never echoed back.
 
 ## Verification
@@ -147,4 +168,6 @@ de -X DELETE domainrecord/$ID/
 ID=$(de -X POST domainrecord/ -d "{\"domain\":\"$DID\",\"subdomain\":\"_t\",\"type\":\"TXT\",\"data\":\"ok\"}" | jq -r .id)
 de domainrecord/$ID/ | jq -r .data      # -> ok
 de -X DELETE domainrecord/$ID/          # cleanup
+de sshkey/ | jq -r '.[].description'                 # keys currently authorized
+de server/ | jq -r '.[]|select(.is_default).ssh_host_ed25519_fingerprint'   # known_hosts
 ```

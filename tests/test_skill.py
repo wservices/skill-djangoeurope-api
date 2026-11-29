@@ -56,7 +56,8 @@ def test_sections_in_order():
 def test_mentions_core_endpoints():
     text = SKILL.read_text(encoding="utf-8")
     for res in ("domain/", "domainrecord/", "website/", "websitelocation/",
-                "mailuser/", "mailforwarding/"):
+                "mailuser/", "mailforwarding/",
+                "systemgroup/", "systemuser/", "sshkey/"):
         assert res in text, f"missing endpoint {res}"
 
 

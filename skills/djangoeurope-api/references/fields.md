@@ -100,6 +100,37 @@ Response `key` is the token (shown once).
 | password | ✔ | str | write-only |
 | location | | id | bind to a location |
 
+## SSH / shell access
+
+A shell account = one **systemgroup** (owns the quota, lives on a server) with one or
+more **systemuser** logins (see *systemuser/* under Web); each login authorizes **sshkey**s.
+Flow: pick a `server` id → create `systemgroup` → create `systemuser` in it → add `sshkey`.
+
+### systemgroup/  — resource group on a server (holds the plan/quota)
+| field | req | type | note |
+|---|---|---|---|
+| name | ✔ | str≤32 | group name; the first user in it also takes this login name |
+| server | ✔ | id | from `server/` (read-only; `is_default`) |
+| limit_data, limit_ram, limit_nproc | | | quotas |
+| id, gid, limit_users, systemusers, users, pinfo, status, created_at, updated_at | ro | | members in `systemusers` |
+
+### sshkey/  — an authorized public key, bound to one systemuser
+| field | req | type | note |
+|---|---|---|---|
+| user | ✔ | id | **the systemuser this key logs in as** |
+| description | ✔ | str≤64 | label, e.g. the device |
+| pub | ✔ | str | the **public** key line (`ssh-ed25519 AAAA… c@h`) |
+| id | ro | | |
+
+### server/  — read-only list of hosts (no POST)
+Pick with `jq '.[]|select(.is_default)'` or `select(.name=="…")`. Fields incl.
+`id name description location is_default status`, and host-key fingerprints
+`ssh_host_{ed25519,rsa,ecdsa,dsa}_fingerprint` (for `known_hosts`).
+
+Note on **systemuser/** (table under Web): the login itself. `name`/`uid`/`home`/`gid`
+are server-assigned; you set `group`(id) `groups`(id[]) `shell_id` `password`.
+`shell_id`: 1 /bin/false · 5 nologin · 10 sync · 20 sftp · 100 sh · 110 bash · 120 zsh · 130 tcsh · 140 fish.
+
 ## Mail
 
 ### mailuser/  — mailbox
@@ -131,7 +162,7 @@ Response `key` is the token (shown once).
 ## Other root endpoints
 
 `user profile email language country timezone contact imprint otpdevice
-cryptokey server systemgroup sshkey backup ca ssluser ssl ip port usock
-webuser dbuser message recovery rabbitmq* ticket* stripe/* transaction invoice
-plan productinfo expense finance/transaction doc* faq*` — browse with
+cryptokey backup ca ssluser ssl ip usock dbuser message recovery rabbitmq*
+ticket* stripe/* transaction invoice plan productinfo expense
+finance/transaction doc* faq*` — browse with
 `GET $DE/<name>/` and `OPTIONS` for fields.
