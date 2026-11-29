@@ -1,0 +1,5 @@
+# Skill CI: format validation + secret scan + tests (shared platform template).
+include:
+  - project: 'agents/platform'
+    ref: v0.1.2
+    file: '/ci/skill-ci.gitlab-ci.yml'

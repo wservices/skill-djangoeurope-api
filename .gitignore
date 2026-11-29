@@ -1,0 +1,14 @@
+# Never commit API tokens / credentials.
+*.key
+djangoeurope-api-key
+.env
+*.env
+
+# Python / tooling noise
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Editor / OS
+*.swp
+.DS_Store
